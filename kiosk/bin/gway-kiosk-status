@@ -58,8 +58,8 @@ def client_is_loopback(address):
 
 
 # Probe NetworkManager outside HTTP handlers; requests only read this snapshot.
-AP_POLL_SECONDS = 5
-AP_STALE_SECONDS = 30
+AP_POLL_SECONDS = 30
+AP_STALE_SECONDS = 90
 AP_PROBE_TIMEOUT = 15
 
 
