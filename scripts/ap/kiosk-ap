@@ -21,10 +21,12 @@ def nmcli(*args):
 
 def profiles():
     # UUIDs avoid parsing profile names, which may contain colons.
-    uuids = nmcli("-g", "UUID", "connection", "show").splitlines()
+    rows = nmcli("-g", "UUID,TYPE", "connection", "show").splitlines()
     found = []
-    for uuid in filter(None, uuids):
-        kind = nmcli("-g", "connection.type", "connection", "show", "uuid", uuid)
+    for row in filter(None, rows):
+        uuid, separator, kind = row.partition(":")
+        if not separator or not uuid:
+            raise DiscoveryError("Invalid NetworkManager profile listing")
         if kind not in ("802-11-wireless", "wifi"):
             continue
         mode = nmcli("-g", "802-11-wireless.mode", "connection", "show", "uuid", uuid)

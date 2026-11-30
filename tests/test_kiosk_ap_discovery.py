@@ -62,14 +62,11 @@ def test_nmcli_is_read_only(monkeypatch):
 
 def test_profiles_from_mock_networkmanager(monkeypatch):
     responses = {
-        ("-g", "UUID", "connection", "show"): "wifi-client\nap-one\nap-two",
-        ("-g", "connection.type", "connection", "show", "uuid", "wifi-client"): "802-11-wireless",
+        ("-g", "UUID,TYPE", "connection", "show"): "wifi-client:802-11-wireless\nap-one:802-11-wireless\nap-two:802-11-wireless\nwired:802-3-ethernet",
         ("-g", "802-11-wireless.mode", "connection", "show", "uuid", "wifi-client"): "infrastructure",
-        ("-g", "connection.type", "connection", "show", "uuid", "ap-one"): "802-11-wireless",
         ("-g", "802-11-wireless.mode", "connection", "show", "uuid", "ap-one"): "ap",
         ("-g", "connection.id", "connection", "show", "uuid", "ap-one"): "Office:AP",
         ("-g", "802-11-wireless.ssid", "connection", "show", "uuid", "ap-one"): "Office WiFi",
-        ("-g", "connection.type", "connection", "show", "uuid", "ap-two"): "802-11-wireless",
         ("-g", "802-11-wireless.mode", "connection", "show", "uuid", "ap-two"): "ap",
         ("-g", "connection.id", "connection", "show", "uuid", "ap-two"): "Backup",
         ("-g", "802-11-wireless.ssid", "connection", "show", "uuid", "ap-two"): "Backup SSID",
