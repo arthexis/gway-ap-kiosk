@@ -103,3 +103,41 @@ def test_interrupted_switch_recovery(tmp_path):
         assert release.pointer(root, "current") == b
         assert release.pointer(root, "previous") == a
         assert release.pending(root) is None
+
+
+def test_status_activation_restores_previous_process_on_failed_verification(tmp_path):
+    root = tmp_path / "root"
+    a, b, c = (x * 40 for x in "abc")
+    observed = []
+
+    def check(revision):
+        observed.append(revision)
+        assert release.pointer(root, "current") == revision
+        if revision == c:
+            raise RuntimeError("candidate health failed")
+
+    with release.locked(root):
+        for revision in (a, b, c):
+            release.stage(root, revision, data(revision.encode()))
+        release.activate_status(root, a, check)
+        release.activate_status(root, b, check)
+        with pytest.raises(RuntimeError, match="candidate health failed"):
+            release.activate_status(root, c, check)
+        assert observed == [a, b, c, b]
+        assert release.pointer(root, "current") == b
+        assert release.pointer(root, "previous") == a
+        assert release.pending(root) is None
+
+
+def test_status_activation_recovers_interrupted_first_switch(tmp_path):
+    root = tmp_path / "root"
+    revision = "a" * 40
+    observed = []
+    with release.locked(root):
+        release.stage(root, revision, data(b"stage"))
+        release.begin(root, revision)
+        release.switch_pending(root)
+        release.activate_status(root, revision, observed.append)
+        assert observed == [None, revision]
+        assert release.pointer(root, "current") == revision
+        assert release.pending(root) is None

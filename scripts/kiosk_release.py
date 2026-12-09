@@ -11,6 +11,8 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
+from urllib.request import urlopen
 
 FILES = {
     "bin/gway-kiosk-status": "kiosk/bin/gway-kiosk-status",
@@ -21,6 +23,7 @@ FILES = {
     "sbin/kiosk-ap": "scripts/ap/kiosk-ap",
     "sbin/gway-uplink-recovery": "scripts/ap/gway-uplink-recovery",
     "libexec/gway-kiosk-verify-activation": "scripts/verify_activation.py",
+    "libexec/gway-kiosk-status-launch": "kiosk/libexec/gway-kiosk-status-launch",
 }
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -276,16 +279,64 @@ def complete(root, *, recovered=False):
     sync_dir(root)
 
 
+def activate_status(root, revision, restart_and_verify):
+    """Caller holds the release lock. Recover an interrupted status switch first."""
+    if recover_pointers(root):
+        restart_and_verify(pointer(root, "current"))
+        complete(root, recovered=True)
+
+    if not begin(root, revision):
+        restart_and_verify(revision)
+        return
+    try:
+        switch_pending(root)
+        restart_and_verify(revision)
+    except Exception:
+        recover_pointers(root)
+        restart_and_verify(pointer(root, "current"))
+        complete(root, recovered=True)
+        raise
+    complete(root)
+
+
+def restart_status(revision):
+    subprocess.run(["systemctl", "restart", "gway-kiosk-status.service"],
+                   check=True, timeout=20)
+    for attempt in range(5):
+        try:
+            with urlopen("http://127.0.0.1:8899/kiosk/status/data/", timeout=3) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"kiosk status returned HTTP {response.status}")
+            if revision is not None:
+                subprocess.run(
+                    ["/usr/local/libexec/gway-kiosk-verify-activation",
+                     "--expected-revision", revision],
+                    check=True, timeout=5,
+                )
+            return
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            if attempt == 4:
+                raise
+            time.sleep(1)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Stage the exact kiosk deployment payload")
-    parser.add_argument("repo", type=Path)
+    parser = argparse.ArgumentParser(description="Manage the kiosk release payload")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--stage", type=Path, metavar="REPOSITORY")
+    mode.add_argument("--activate-status", metavar="REVISION")
     args = parser.parse_args()
-    repo = args.repo.resolve()
+    root = Path("/opt/gway-ap-kiosk")
+    if args.activate_status:
+        with locked(root):
+            activate_status(root, args.activate_status, restart_status)
+        return
+
+    repo = args.stage.resolve()
     git = ["git", "-c", f"safe.directory={repo}", "-C", str(repo)]
     revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
     subprocess.run([*git, "diff", "--quiet", revision, "--", *FILES.values()], check=True)
     data = payload(repo, revision)
-    root = Path("/opt/gway-ap-kiosk")
     with locked(root):
         stage(root, revision, data)
     print(revision)

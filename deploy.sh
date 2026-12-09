@@ -24,6 +24,7 @@ if [[ $# -eq 0 ]]; then
   revision=$(git -C "$repo_dir" rev-parse HEAD)
   installed=$(cat /var/lib/gway-ap-kiosk/installed-revision 2>/dev/null || true)
   if [[ "$revision" == "$installed" ]] &&
+     [[ "$(readlink /opt/gway-ap-kiosk/current)" == "releases/$revision" ]] &&
      [[ -x /usr/local/bin/gway-kiosk-status ]] &&
      [[ -x /usr/local/sbin/kiosk-ap ]] &&
      [[ -f /etc/systemd/system/gway-kiosk-status.service ]] &&

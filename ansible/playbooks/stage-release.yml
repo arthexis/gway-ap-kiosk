@@ -10,6 +10,7 @@
         argv:
           - /usr/bin/python3
           - "{{ playbook_dir }}/../../scripts/kiosk_release.py"
+          - --stage
           - "{{ playbook_dir }}/../.."
       register: kiosk_release
       changed_when: false
