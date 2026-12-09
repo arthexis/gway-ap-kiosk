@@ -23,4 +23,19 @@ Historical six-file stages are left in place. An incomplete stage for the exact 
 - Retention preview reports protected, candidate-only and unmanaged. Actual deletion must use the same lock, revalidate all roots and references, prove no process or service can acquire the candidate during deletion (or refuse), and never delete incomplete historical stages or portal/RFID data. An incomplete scan is not evidence of absence.
 - Test interruption between every durable step, migration, first install, repeated upgrade, failed health, rollback and retention races in CI; separately verify on authorized gway-001 before closure.
 
-The installer still uses the existing direct-install paths. Release pointer activation, rollback and deletion are subsequent migration steps. Do not manually call the pointer methods on a live installation.
+The status service uses release pointer activation. The other kiosk executables still use their existing direct-install paths. Do not manually call the pointer methods on a live installation.
+
+## Status service activation
+
+The standalone status process starts from the exact release directory selected
+by `current`. The installer verifies the process path and the HTTP endpoint
+before recording the revision. A failed switch restores the former pointers
+and restarts the former status process. On a first migration, recovery starts
+the existing direct-install executable. An interrupted switch is recovered
+under the release lock on the next activation. If recovery fails, the
+activation journal remains for diagnosis and retry.
+
+This transaction covers the kiosk status service and release pointers. The
+remaining kiosk executables still use their direct-install paths, and the
+AP portal and RFID have separate deployment owners. The general migration,
+operator rollback and retention deletion are still tracked in issue #46.

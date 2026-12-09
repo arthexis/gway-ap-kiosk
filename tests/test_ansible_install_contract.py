@@ -67,9 +67,10 @@ def test_kiosk_preserves_operator_bin_ownership_and_system_paths():
     assert 'owner: "{{ kiosk_user }}"' in playbook
     assert 'dest: /usr/local/bin/gway-kiosk-status' in playbook
     assert 'dest: /usr/local/bin/kiosk-mode' in playbook
+    status_unit = (ROOT / "kiosk/systemd/gway-kiosk-status.service").read_text()
+    assert "ExecStart=/usr/local/libexec/gway-kiosk-status-launch " in status_unit
     assert 'dest: /home/arthe/.local/bin/' not in playbook
     for path in (
-        ROOT / "kiosk/systemd/gway-kiosk-status.service",
         ROOT / "kiosk/applications/kiosk-mode.desktop",
         ROOT / "kiosk/desktop/Kiosk Mode.desktop",
     ):

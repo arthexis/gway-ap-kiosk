@@ -20,6 +20,7 @@ FILES = {
     "sbin/kiosk-ap": "/usr/local/sbin/kiosk-ap",
     "sbin/gway-uplink-recovery": "/usr/local/sbin/gway-uplink-recovery",
     "libexec/gway-kiosk-verify-activation": "/usr/local/libexec/gway-kiosk-verify-activation",
+    "libexec/gway-kiosk-status-launch": "/usr/local/libexec/gway-kiosk-status-launch",
 }
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 
@@ -64,9 +65,24 @@ def verify(marker, releases, installed, *, pid, cmdline, started_at, revision=No
         revfile = release / "REVISION"
         if not trusted(revfile) or revfile.read_text(encoding="ascii").strip() != revision:
             return False
+        current = releases.parent / "current"
+        running_script = "/usr/local/bin/gway-kiosk-status"
+        versioned = os.path.lexists(current)
+        if versioned:
+            if current.lstat().st_uid != 0 or os.readlink(current) != f"releases/{revision}":
+                return False
+            running_script = str(release / "bin/gway-kiosk-status")
         argv = [part for part in cmdline.split(b"\0") if part]
-        if len(argv) < 2 or argv[1] != b"/usr/local/bin/gway-kiosk-status":
+        if len(argv) < 2 or argv[1] != os.fsencode(running_script):
             return False
+        if versioned:
+            executable = Path(running_script)
+            return (
+                trusted(executable.parent, directory=True)
+                and trusted(executable)
+                and executable.stat().st_ctime <= started_at
+                and os.readlink(current) == f"releases/{revision}"
+            )
         for relative, target in FILES.items():
             source = release / relative
             dest = installed / target.lstrip("/")

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+root=/opt/gway-ap-kiosk
+if [ -L "$root/current" ]; then
+    release=$(readlink -e "$root/current")
+    revision=${release##*/}
+    case "$revision" in *[!0-9a-f]*) exit 1 ;; esac
+    if [ "${#revision}" -eq 40 ] && [ "$release" = "$root/releases/$revision" ]; then
+        exec "$release/bin/gway-kiosk-status" "$@"
+    fi
+    exit 1
+fi
+[ ! -e "$root/current" ]
+exec /usr/local/bin/gway-kiosk-status "$@"

@@ -21,6 +21,7 @@
         argv:
           - /usr/bin/python3
           - "{{ project_root }}/scripts/kiosk_release.py"
+          - --stage
           - "{{ project_root }}"
       register: kiosk_release
       changed_when: false
@@ -85,6 +86,7 @@
         - { src: kiosk/sbin/gway-hdmi-kiosk-session, dest: /usr/local/sbin/gway-hdmi-kiosk-session }
         - { src: kiosk/sbin/gway-hdmi-kiosk-layout, dest: /usr/local/sbin/gway-hdmi-kiosk-layout }
         - { src: kiosk/libexec/gway-boot-stagger-until, dest: /usr/local/libexec/gway-boot-stagger-until }
+        - { src: kiosk/libexec/gway-kiosk-status-launch, dest: /usr/local/libexec/gway-kiosk-status-launch }
         - { src: scripts/ap/kiosk-ap, dest: /usr/local/sbin/kiosk-ap }
       notify: Restart kiosk status
 
@@ -265,14 +267,15 @@
         group: root
         mode: "0755"
 
-    - name: Verify installed bytes and running status before publishing the revision
+    - name: Activate and verify the versioned kiosk status process
       when: not kiosk_ci_mode | bool and not ansible_check_mode
+      become: true
       ansible.builtin.command:
         argv:
-          - /usr/local/libexec/gway-kiosk-verify-activation
-          - --expected-revision
+          - /usr/bin/python3
+          - "{{ project_root }}/scripts/kiosk_release.py"
+          - --activate-status
           - "{{ kiosk_release.stdout }}"
-      changed_when: false
 
     - name: Record verified installed kiosk revision after successful health check
       when: not kiosk_ci_mode | bool and not ansible_check_mode
