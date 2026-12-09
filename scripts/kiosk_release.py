@@ -1,4 +1,5 @@
 """Immutable kiosk runtime payloads. Portal, RFID and mutable state are excluded."""
+import argparse
 import contextlib
 import fcntl
 import hashlib
@@ -70,7 +71,7 @@ def payload(repo, revision):
     if not SHA.fullmatch(revision):
         raise ValueError("expected full Git revision")
     def git(*args):
-        return subprocess.check_output(["git", "-C", str(repo), *args])
+        return subprocess.check_output(["git", "-c", f"safe.directory={repo}", "-C", str(repo), *args])
     if git("rev-parse", "--verify", revision + "^{commit}").decode().strip() != revision:
         raise ValueError("not an exact commit")
     return {dst: git("show", revision + ":" + src) for dst, src in FILES.items()}
@@ -273,3 +274,22 @@ def complete(root, *, recovered=False):
         raise ValueError("pointers not converged")
     (root / ".activation.json").unlink()
     sync_dir(root)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Stage the exact kiosk deployment payload")
+    parser.add_argument("repo", type=Path)
+    args = parser.parse_args()
+    repo = args.repo.resolve()
+    git = ["git", "-c", f"safe.directory={repo}", "-C", str(repo)]
+    revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    subprocess.run([*git, "diff", "--quiet", revision, "--", *FILES.values()], check=True)
+    data = payload(repo, revision)
+    root = Path("/opt/gway-ap-kiosk")
+    with locked(root):
+        stage(root, revision, data)
+    print(revision)
+
+
+if __name__ == "__main__":
+    main()

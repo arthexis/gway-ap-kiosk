@@ -28,6 +28,7 @@ if [[ $# -eq 0 ]]; then
      [[ -x /usr/local/sbin/kiosk-ap ]] &&
      [[ -f /etc/systemd/system/gway-kiosk-status.service ]] &&
      systemctl is-active --quiet gway-kiosk-status.service &&
+     /usr/local/libexec/gway-kiosk-verify-activation >/dev/null 2>&1 &&
      curl --fail --silent --show-error --max-time 3 --output /dev/null http://127.0.0.1:8899/kiosk/status/data/; then
     printf 'Kiosk revision %s already installed and healthy; skipped Ansible (%ds).\n' "$revision" "$((SECONDS-started))"
     exit 0

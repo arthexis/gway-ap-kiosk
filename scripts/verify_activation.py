@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only AP Kiosk activation evidence; fail closed on missing provenance."""
+import argparse
 import hashlib
 import json
 import os
@@ -17,6 +18,8 @@ FILES = {
     "sbin/gway-hdmi-kiosk-layout": "/usr/local/sbin/gway-hdmi-kiosk-layout",
     "libexec/gway-boot-stagger-until": "/usr/local/libexec/gway-boot-stagger-until",
     "sbin/kiosk-ap": "/usr/local/sbin/kiosk-ap",
+    "sbin/gway-uplink-recovery": "/usr/local/sbin/gway-uplink-recovery",
+    "libexec/gway-kiosk-verify-activation": "/usr/local/libexec/gway-kiosk-verify-activation",
 }
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 
@@ -38,13 +41,16 @@ def process_start(pid):
     return int(raw.rsplit(') ', 1)[1].split()[19])
 
 
-def verify(marker, releases, installed, *, pid, cmdline, started_at):
+def verify(marker, releases, installed, *, pid, cmdline, started_at, revision=None):
     """Only immutable staged bytes matching installed executables prove provenance."""
     try:
-        if not (trusted(marker) and trusted(releases, directory=True)
+        if not (trusted(releases, directory=True)
                 and trusted(releases.parent, directory=True)):
             return False
-        revision = marker.read_text(encoding="ascii").strip()
+        if revision is None:
+            if not trusted(marker):
+                return False
+            revision = marker.read_text(encoding="ascii").strip()
         if not SHA.fullmatch(revision) or pid <= 0:
             return False
         release = releases / revision
@@ -59,14 +65,15 @@ def verify(marker, releases, installed, *, pid, cmdline, started_at):
         for relative, target in FILES.items():
             source = release / relative
             dest = installed / target.lstrip("/")
-            if not trusted(source) or not trusted(dest):
+            if not (trusted(source.parent, directory=True) and trusted(source) and trusted(dest)):
                 return False
             before_source, before_dest = source.stat(), dest.stat()
             if digest(source) != digest(dest):
                 return False
             after_source, after_dest = source.stat(), dest.stat()
             if (before_source != after_source or before_dest != after_dest
-                    or after_dest.st_mtime > started_at):
+                    or (relative == "bin/gway-kiosk-status"
+                        and after_dest.st_ctime > started_at)):
                 return False
         return True
     except (OSError, UnicodeError, ValueError):
@@ -74,6 +81,9 @@ def verify(marker, releases, installed, *, pid, cmdline, started_at):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected-revision", help="Verify a deployment before publishing its marker")
+    args = parser.parse_args()
     try:
         result = subprocess.run(
             ["systemctl", "show", "gway-kiosk-status.service", "--property=MainPID", "--value"],
@@ -88,7 +98,7 @@ def main():
         started_at = time.time() - uptime + start_ticks / hz
         valid = verify(Path("/var/lib/gway-ap-kiosk/installed-revision"),
                        Path("/opt/gway-ap-kiosk/releases"), Path("/"),
-                       pid=pid, cmdline=cmdline, started_at=started_at)
+                       pid=pid, cmdline=cmdline, started_at=started_at, revision=args.expected_revision)
         # A recycled PID or replaced process invalidates the observation.
         valid = valid and process_start(pid) == start_ticks and (Path("/proc") / str(pid) / "cmdline").read_bytes() == cmdline
     except (OSError, ValueError, subprocess.SubprocessError, IndexError):

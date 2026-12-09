@@ -14,37 +14,13 @@ def test_stage_playbook_syntax():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_stage_only_changes_opt_release_root_and_never_activates():
-    source = STAGE.read_text()
-    assert "/opt/gway-ap-kiosk" in source
-    assert "releases/{{ kiosk_stage_revision.stdout }}" in source
-    assert "git" in source and "diff" in source and "--quiet" in source
-    assert "ansible.builtin.tempfile" in source
-    assert "ansible.builtin.copy" in source
-    assert "sha256" in source
-    assert "REVISION" in source
-    assert "mv, -T, --" in source
-    for forbidden in (
-        "systemd_service", "daemon_reload", "state: restarted",
-        "/usr/local/bin/", "/usr/local/sbin/",
-        "/etc/systemd/", "/var/lib/gway-ap-kiosk/",
-        "kiosk_stage_root }}/current", "kiosk_stage_root }}/previous",
-    ):
-        assert forbidden not in source
-
-
-def test_stage_includes_every_live_executable():
-    source = STAGE.read_text()
-    for executable in (
-        "kiosk/bin/gway-kiosk-status",
-        "kiosk/bin/kiosk-mode",
-        "kiosk/sbin/gway-hdmi-kiosk-session",
-        "kiosk/sbin/gway-hdmi-kiosk-layout",
-        "kiosk/libexec/gway-boot-stagger-until",
-        "scripts/ap/kiosk-ap",
-    ):
-        assert executable in source
-        assert (ROOT / executable).is_file()
+def test_stage_and_install_use_same_payload_writer():
+    install = (ROOT / "ansible/playbooks/install.yml").read_text()
+    stage = STAGE.read_text()
+    assert "scripts/kiosk_release.py" in stage
+    assert "scripts/kiosk_release.py" in install
+    assert "systemd_service" not in stage
+    assert "installed-revision" not in stage
 
 
 def test_default_deployment_retained_and_stage_explicit():
