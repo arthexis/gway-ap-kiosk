@@ -14,6 +14,17 @@
         database: passwd
         key: "{{ kiosk_user }}"
 
+    - name: Stage the exact deployment revision before installing runtime files
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
+      become: true
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ project_root }}/scripts/kiosk_release.py"
+          - "{{ project_root }}"
+      register: kiosk_release
+      changed_when: false
+
     - name: Prepare kiosk executable directories
       become: true
       ansible.builtin.file:
@@ -254,12 +265,21 @@
         group: root
         mode: "0755"
 
+    - name: Verify installed bytes and running status before publishing the revision
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
+      ansible.builtin.command:
+        argv:
+          - /usr/local/libexec/gway-kiosk-verify-activation
+          - --expected-revision
+          - "{{ kiosk_release.stdout }}"
+      changed_when: false
+
     - name: Record verified installed kiosk revision after successful health check
-      when: not kiosk_ci_mode | bool
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
       become: true
       ansible.builtin.copy:
         dest: /var/lib/gway-ap-kiosk/installed-revision
-        content: "{{ lookup('pipe', 'git -C ' ~ project_root ~ ' rev-parse HEAD') | trim }}"
+        content: "{{ kiosk_release.stdout }}\n"
         owner: root
         group: root
         mode: "0644"
