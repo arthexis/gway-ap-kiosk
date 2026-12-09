@@ -28,6 +28,11 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).digest()
 
 
+def file_identity(info):
+    # Hashing may update atime on the first read of a newly installed file.
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def trusted(path, *, directory=False):
     """Reject symlinks, untrusted owners and group/world writable evidence."""
     info = path.lstat()
@@ -71,7 +76,8 @@ def verify(marker, releases, installed, *, pid, cmdline, started_at, revision=No
             if digest(source) != digest(dest):
                 return False
             after_source, after_dest = source.stat(), dest.stat()
-            if (before_source != after_source or before_dest != after_dest
+            if (file_identity(before_source) != file_identity(after_source)
+                    or file_identity(before_dest) != file_identity(after_dest)
                     or (relative == "bin/gway-kiosk-status"
                         and after_dest.st_ctime > started_at)):
                 return False

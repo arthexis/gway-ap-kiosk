@@ -143,7 +143,7 @@ def legacy_payload(installed, repo, revision):
     for name, expected in data.items():
         path = installed / name
         before = trusted(path, stat.S_ISREG)
-        if path.read_bytes() != expected or trusted(path, stat.S_ISREG) != before:
+        if path.read_bytes() != expected or trusted(path, stat.S_ISREG).st_ctime_ns != before.st_ctime_ns:
             raise ValueError(f"legacy payload differs: {name}")
     return data
 

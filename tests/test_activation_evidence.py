@@ -1,5 +1,6 @@
 """Activation evidence must fail closed for missing and contradictory bytes."""
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,6 +53,11 @@ class ActivationEvidenceTests(unittest.TestCase):
                                          pid=42, cmdline=COMMAND, started_at=9999999999.0))
 
     def test_valid_matching_staged_and_running(self):
+        self.assertTrue(self.check())
+
+    def test_first_hash_can_update_access_time(self):
+        staged = self.releases / SHA / "bin/gway-kiosk-status"
+        os.utime(staged, ns=(0, staged.stat().st_mtime_ns))
         self.assertTrue(self.check())
 
     def test_missing_marker_or_stage_is_unknown(self):
