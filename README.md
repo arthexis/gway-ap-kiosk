@@ -49,3 +49,14 @@ The normal `./deploy.sh` installation remains unchanged in increment 1.
 **Do not run `--prune --apply` for AP Kiosk yet**; release activation,
 rollback, and retention follow in separately reviewed increments. A staged
 revision is not proof of an activated or healthy revision.
+
+## Shared boot helper provenance
+
+The boot uptime helper is a vendored standalone-install asset, not an
+independently maintained implementation. Canonical ownership is
+`arthexis/gway-rpi-ops:host-tools/gway-boot-stagger-until`. The source revision,
+path and SHA-256 are recorded in `boot-stagger.vendor.json`. To update, copy
+the reviewed canonical file byte-for-byte and update the pin in the same
+commit; the regression test validates the vendored bytes. No private-repo
+access is needed at installation time. The installed path and existing
+service drop-ins remain unchanged.
