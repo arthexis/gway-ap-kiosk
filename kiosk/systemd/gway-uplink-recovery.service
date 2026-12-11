@@ -1,6 +1,7 @@
 [Unit]
 Description=Select a verified GWAY internet uplink
 After=NetworkManager.service network.target
+ConditionPathExists=!/var/lib/gway-ap-kiosk/uplink-recovery-retired.json
 
 [Service]
 Type=oneshot
