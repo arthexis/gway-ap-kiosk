@@ -23,7 +23,9 @@ started=$SECONDS
 if [[ $# -eq 0 ]]; then
   revision=$(git -C "$repo_dir" rev-parse HEAD)
   installed=$(cat /var/lib/gway-ap-kiosk/installed-revision 2>/dev/null || true)
-  if [[ "$revision" == "$installed" ]] &&
+  if [[ ! -e /var/lib/gway-ap-kiosk/uplink-recovery-retired.json ]] &&
+     [[ ! -e /var/lib/gway-ap-kiosk/uplink-recovery-restore.json ]] &&
+     [[ "$revision" == "$installed" ]] &&
      [[ "$(readlink /opt/gway-ap-kiosk/current)" == "releases/$revision" ]] &&
      [[ -x /usr/local/bin/gway-kiosk-status ]] &&
      [[ -x /usr/local/sbin/kiosk-ap ]] &&
