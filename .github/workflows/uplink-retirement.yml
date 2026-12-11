@@ -21,3 +21,21 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT unshare --net python3 tests/uplink_retirement_netns.py "$(readlink /proc/self/ns/net)"
+
+  uplink-retirement-systemd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Ansible and prepare disposable appliance account
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y ansible sudo
+          sudo useradd --create-home --shell /bin/bash arthe
+      - name: Exercise real systemd retirement and restoration
+        run: |
+          bash -n tests/uplink_retirement_systemd.sh
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/uplink_retirement_systemd.sh
