@@ -1,0 +1,23 @@
+name: Uplink retirement acceptance
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uplink-retirement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test retirement state machine and installation contract
+        run: |
+          python3 -m unittest discover -s tests -p test_uplink_retirement_policy.py -v
+          python3 -m py_compile scripts/ap/gway-uplink-recovery tests/uplink_retirement_netns.py
+          bash -n deploy.sh
+      - name: Verify exact kernel route deletion inside a disposable namespace
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT unshare --net python3 tests/uplink_retirement_netns.py "$(readlink /proc/self/ns/net)"
