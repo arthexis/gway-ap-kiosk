@@ -195,11 +195,12 @@ def write_policy(state):
             temporary.unlink(missing_ok=True)
 
 
-def read_policy():
-    if not os.path.lexists(POLICY):
+def read_policy(path=None):
+    path = POLICY if path is None else path
+    if not os.path.lexists(path):
         return None
-    trusted(POLICY)
-    data = json.loads(POLICY.read_text())
+    trusted(path)
+    data = json.loads(path.read_text())
     if (not isinstance(data, dict) or set(data) !=
             {"version", "phase", "enabled", "active", "approved"}
             or data["version"] != 1 or data["phase"] not in ("pending", "retired")
@@ -306,28 +307,40 @@ def retire(gateway=None, interface=None):
     return True
 
 
+def restore_journal():
+    return POLICY.with_name("uplink-recovery-restore.json")
+
+
 def restore():
-    previous = read_policy()
+    recovery = restore_journal()
+    previous = read_policy(recovery)
+    if previous is not None and os.path.lexists(POLICY):
+        raise RuntimeError("ambiguous retirement/restore journals; review locally")
     if previous is None:
-        return False
-    quiesce()
-    if override(routes()) is not None:
-        raise RuntimeError("unreconciled legacy override; review before restoration")
-    # The timer must see the marker absent to start. Keep the original receipt
-    # in memory and restore the marker if any operation fails.
-    POLICY.unlink()
-    sync_parent()
-    try:
-        if previous["enabled"]:
-            checked(["systemctl", "enable", TIMER])
-        if previous["active"]:
-            checked(["systemctl", "start", TIMER])
-        if timer_state() != (previous["enabled"], previous["active"]):
-            raise RuntimeError("timer restoration did not match recorded state")
-    except Exception:
-        write_policy(previous)
+        previous = read_policy()
+        if previous is None:
+            return False
         quiesce()
-        raise
+        # Pending retirement can be abandoned without touching any remaining
+        # route; a completed retirement must not have an unexplained override.
+        if previous["phase"] == "retired" and override(routes()) is not None:
+            raise RuntimeError("unexpected override after retirement; review locally")
+        os.replace(POLICY, recovery)
+        sync_parent()
+    # Durable receipt survives process interruption after lifting the inhibit.
+    # Restore only timer behavior, not an obsolete gateway or synthetic route.
+    if previous["enabled"]:
+        checked(["systemctl", "enable", TIMER])
+    else:
+        checked(["systemctl", "disable", TIMER])
+    if previous["active"]:
+        checked(["systemctl", "start", TIMER])
+    else:
+        checked(["systemctl", "stop", TIMER])
+    if timer_state() != (previous["enabled"], previous["active"]):
+        raise RuntimeError("timer restoration did not match recorded state; retry restore")
+    recovery.unlink()
+    sync_parent()
     return True
 
 
@@ -356,6 +369,8 @@ def policy_action(action, gateway=None, interface=None):
     with os.fdopen(fd, "r+") as stream:
         trusted(lock)
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if action != "restore" and os.path.lexists(restore_journal()):
+            raise RuntimeError("restoration pending: explicitly resume restore")
         if action == "retire":
             return retire(gateway, interface)
         if gateway is not None or interface is not None:
