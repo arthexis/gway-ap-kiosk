@@ -1,5 +1,6 @@
 [Unit]
 Description=Check GWAY uplink connectivity each minute
+ConditionPathExists=!/var/lib/gway-ap-kiosk/uplink-recovery-retired.json
 
 [Timer]
 OnBootSec=90s
