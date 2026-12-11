@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """Select a working NetworkManager uplink without touching connected routes."""
+import argparse
+import fcntl
+import ipaddress
 import json
 import logging
 import os
 from pathlib import Path
 import subprocess
 import sys
+import stat
+import tempfile
 import time
 
 STATE = Path('/run/gway-uplink-recovery/state.json')
+POLICY = Path('/var/lib/gway-ap-kiosk/uplink-recovery-retired.json')
+TIMER = 'gway-uplink-recovery.timer'
+SERVICE = 'gway-uplink-recovery.service'
 PROTOCOL = '242'  # Locally reserved for this controller.
 METRIC = 5
 FAIL_SAMPLES = 3
@@ -150,9 +158,227 @@ def cycle():
     save_state(state)
 
 
+
+def checked(args):
+    result = command(args)
+    if result.returncode:
+        raise RuntimeError(f"command failed: {args[0]} {args[1]}")
+    return result.stdout.strip()
+
+
+def trusted(path, directory=False):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise RuntimeError("untrusted uplink retirement state")
+
+
+def sync_parent():
+    fd = os.open(POLICY.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_policy(state):
+    with tempfile.NamedTemporaryFile(dir=POLICY.parent, mode="w", delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            os.fchmod(out.fileno(), 0o600)
+            json.dump(state, out)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(temporary, POLICY)
+            sync_parent()
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def read_policy():
+    if not os.path.lexists(POLICY):
+        return None
+    trusted(POLICY)
+    data = json.loads(POLICY.read_text())
+    if (not isinstance(data, dict) or set(data) !=
+            {"version", "phase", "enabled", "active", "approved"}
+            or data["version"] != 1 or data["phase"] not in ("pending", "retired")
+            or type(data["enabled"]) is not bool or type(data["active"]) is not bool):
+        raise RuntimeError("invalid uplink retirement journal")
+    approved = data["approved"]
+    if approved is not None and (not isinstance(approved, list) or len(approved) != 2
+                                 or approved != list(approved_route(*approved))):
+        raise RuntimeError("invalid approved route in journal")
+    return data
+
+
+def approved_route(gateway, interface):
+    if gateway is None and interface is None:
+        return None
+    if not gateway or not interface or not isinstance(interface, str):
+        raise ValueError("provide both gateway and interface")
+    if (not interface.isascii() or not 1 <= len(interface) <= 15
+            or not all(c.isalnum() or c in "_.-" for c in interface)
+            or interface.startswith("-")):
+        raise ValueError("invalid interface")
+    address = ipaddress.IPv4Address(gateway)
+    if address.is_unspecified or address.is_multicast or address.is_loopback:
+        raise ValueError("invalid gateway")
+    return str(address), interface
+
+
+def timer_state():
+    enabled = checked(["systemctl", "show", TIMER, "-p", "UnitFileState", "--value"])
+    active = checked(["systemctl", "show", TIMER, "-p", "ActiveState", "--value"])
+    if enabled not in ("enabled", "disabled") or active not in ("active", "inactive", "failed"):
+        raise RuntimeError("unrecognized timer state; review locally")
+    return enabled == "enabled", active == "active"
+
+
+def quiesce():
+    checked(["systemctl", "stop", TIMER])
+    checked(["systemctl", "disable", TIMER])
+    deadline = time.monotonic() + 70
+    while True:
+        active = checked(["systemctl", "show", SERVICE, "-p", "ActiveState", "--value"])
+        job = checked(["systemctl", "show", SERVICE, "-p", "Job", "--value"])
+        if active in ("inactive", "failed") and job in ("", "0"):
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("uplink recovery service did not drain")
+        time.sleep(0.5)
+    if timer_state() != (False, False):
+        raise RuntimeError("recovery timer is not quiescent")
+
+
+def exact_owned_route(rows, approved):
+    owned = override(rows)
+    if owned is None:
+        return None
+    if approved is None:
+        raise RuntimeError("legacy override present: explicit gateway/interface approval required")
+    # Only the simple main-table route this helper creates is eligible.
+    allowed = {"dst", "gateway", "dev", "metric", "protocol", "flags",
+               "table", "type", "scope", "_owned"}
+    if (set(owned) - allowed or owned.get("dst") != "default"
+            or owned.get("metric") != METRIC or owned.get("flags", []) != []
+            or str(owned.get("protocol", PROTOCOL)) != PROTOCOL
+            or owned.get("table", "main") not in ("main", 254)
+            or owned.get("type", "unicast") != "unicast"
+            or owned.get("scope", "global") != "global"
+            or (owned.get("gateway"), owned.get("dev")) != tuple(approved)):
+        raise RuntimeError("route differs from approved legacy override")
+    if not any((row["gateway"], row["dev"]) == tuple(approved)
+               for row in candidates(rows)):
+        raise RuntimeError("no matching ordinary NetworkManager default; refusing deletion")
+    return owned
+
+
+def retire(gateway=None, interface=None):
+    approved = approved_route(gateway, interface)
+    previous = read_policy()
+    if previous:
+        if approved is not None and previous["approved"] != list(approved):
+            raise RuntimeError("retirement approval differs; restore before changing it")
+        approved = previous["approved"]
+        if previous["phase"] == "retired":
+            quiesce()
+            if override(routes()) is not None:
+                raise RuntimeError("unexpected override after retirement; review locally")
+            return False
+    else:
+        # Reject an unapproved override before changing timer or durable state.
+        exact_owned_route(routes(), approved)
+        enabled, active = timer_state()
+        previous = {"version": 1, "phase": "pending", "enabled": enabled,
+                    "active": active, "approved": list(approved) if approved else None}
+        write_policy(previous)
+    quiesce()
+    owned = exact_owned_route(routes(), approved)
+    if owned is not None:
+        # Delete one exact route, never flush a table or restore a stale gateway.
+        checked(["ip", "-4", "route", "del", "default", "via", owned["gateway"],
+                 "dev", owned["dev"], "metric", str(METRIC), "proto", PROTOCOL,
+                 "table", "main"])
+        if override(routes()) is not None:
+            raise RuntimeError("override remains after exact deletion")
+    write_policy(dict(previous, phase="retired"))
+    return True
+
+
+def restore():
+    previous = read_policy()
+    if previous is None:
+        return False
+    quiesce()
+    if override(routes()) is not None:
+        raise RuntimeError("unreconciled legacy override; review before restoration")
+    # The timer must see the marker absent to start. Keep the original receipt
+    # in memory and restore the marker if any operation fails.
+    POLICY.unlink()
+    sync_parent()
+    try:
+        if previous["enabled"]:
+            checked(["systemctl", "enable", TIMER])
+        if previous["active"]:
+            checked(["systemctl", "start", TIMER])
+        if timer_state() != (previous["enabled"], previous["active"]):
+            raise RuntimeError("timer restoration did not match recorded state")
+    except Exception:
+        write_policy(previous)
+        quiesce()
+        raise
+    return True
+
+
+def converge():
+    previous = read_policy()
+    if previous is None:
+        before = timer_state()
+        checked(["systemctl", "enable", "--now", TIMER])
+        return before != (True, True)
+    if previous["phase"] != "retired":
+        raise RuntimeError("retirement pending: explicitly resume or restore")
+    before = timer_state()
+    quiesce()
+    if override(routes()) is not None:
+        raise RuntimeError("unexpected override after retirement; review locally")
+    return before != (False, False)
+
+
+def policy_action(action, gateway=None, interface=None):
+    if os.geteuid() != 0:
+        raise RuntimeError("uplink policy requires root")
+    POLICY.parent.mkdir(mode=0o755, exist_ok=True)
+    trusted(POLICY.parent, directory=True)
+    lock = POLICY.parent / "uplink-recovery.lock"
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as stream:
+        trusted(lock)
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if action == "retire":
+            return retire(gateway, interface)
+        if gateway is not None or interface is not None:
+            raise ValueError("route approval is valid only for retirement")
+        return restore() if action == "restore" else converge()
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--policy', choices=('preserve', 'retire', 'restore'))
+    parser.add_argument('--gateway')
+    parser.add_argument('--interface')
+    args = parser.parse_args()
     try:
+        if args.policy:
+            print('changed' if policy_action(args.policy, args.gateway, args.interface) else 'current')
+            return 0
+        if args.gateway is not None or args.interface is not None:
+            raise ValueError('route approval requires a policy action')
+        if os.path.lexists(POLICY):
+            LOG.info('legacy uplink recovery retired or pending; no route mutation')
+            return 0
         cycle()
         if Path('/sys/class/net/gway').exists():
             result = command(['wg', 'show', 'gway', 'latest-handshakes'])
