@@ -14,6 +14,18 @@
         database: passwd
         key: "{{ kiosk_user }}"
 
+    - name: Stage the exact deployment revision before installing runtime files
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
+      become: true
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ project_root }}/scripts/kiosk_release.py"
+          - --stage
+          - "{{ project_root }}"
+      register: kiosk_release
+      changed_when: false
+
     - name: Prepare kiosk executable directories
       become: true
       ansible.builtin.file:
@@ -74,6 +86,7 @@
         - { src: kiosk/sbin/gway-hdmi-kiosk-session, dest: /usr/local/sbin/gway-hdmi-kiosk-session }
         - { src: kiosk/sbin/gway-hdmi-kiosk-layout, dest: /usr/local/sbin/gway-hdmi-kiosk-layout }
         - { src: kiosk/libexec/gway-boot-stagger-until, dest: /usr/local/libexec/gway-boot-stagger-until }
+        - { src: kiosk/libexec/gway-kiosk-status-launch, dest: /usr/local/libexec/gway-kiosk-status-launch }
         - { src: scripts/ap/kiosk-ap, dest: /usr/local/sbin/kiosk-ap }
       notify: Restart kiosk status
 
@@ -225,13 +238,25 @@
         enabled: true
         state: started
 
-    - name: Enable uplink recovery timer
-      when: not kiosk_ci_mode | bool
+    - name: Validate requested uplink recovery policy
+      ansible.builtin.assert:
+        that:
+          - kiosk_uplink_recovery_policy | default('preserve') in ['preserve', 'retire', 'restore']
+          - (kiosk_uplink_legacy_gateway is defined) == (kiosk_uplink_legacy_interface is defined)
+          - kiosk_uplink_legacy_gateway is not defined or kiosk_uplink_recovery_policy | default('preserve') == 'retire'
+
+    - name: Converge persistent uplink recovery policy
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
       become: true
-      ansible.builtin.systemd_service:
-        name: gway-uplink-recovery.timer
-        enabled: true
-        state: started
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/local/sbin/gway-uplink-recovery', '--policy',
+              kiosk_uplink_recovery_policy | default('preserve')] +
+             (['--gateway', kiosk_uplink_legacy_gateway,
+               '--interface', kiosk_uplink_legacy_interface]
+              if kiosk_uplink_legacy_gateway is defined else []) }}
+      register: kiosk_uplink_policy_result
+      changed_when: kiosk_uplink_policy_result.stdout == 'changed'
 
     - name: Check standalone kiosk HTTP response
       when: not kiosk_ci_mode | bool
@@ -254,12 +279,22 @@
         group: root
         mode: "0755"
 
+    - name: Activate and verify the versioned kiosk status process
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
+      become: true
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ project_root }}/scripts/kiosk_release.py"
+          - --activate-status
+          - "{{ kiosk_release.stdout }}"
+
     - name: Record verified installed kiosk revision after successful health check
-      when: not kiosk_ci_mode | bool
+      when: not kiosk_ci_mode | bool and not ansible_check_mode
       become: true
       ansible.builtin.copy:
         dest: /var/lib/gway-ap-kiosk/installed-revision
-        content: "{{ lookup('pipe', 'git -C ' ~ project_root ~ ' rev-parse HEAD') | trim }}"
+        content: "{{ kiosk_release.stdout }}\n"
         owner: root
         group: root
         mode: "0644"

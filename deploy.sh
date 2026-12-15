@@ -23,11 +23,15 @@ started=$SECONDS
 if [[ $# -eq 0 ]]; then
   revision=$(git -C "$repo_dir" rev-parse HEAD)
   installed=$(cat /var/lib/gway-ap-kiosk/installed-revision 2>/dev/null || true)
-  if [[ "$revision" == "$installed" ]] &&
+  if [[ ! -e /var/lib/gway-ap-kiosk/uplink-recovery-retired.json ]] &&
+     [[ ! -e /var/lib/gway-ap-kiosk/uplink-recovery-restore.json ]] &&
+     [[ "$revision" == "$installed" ]] &&
+     [[ "$(readlink /opt/gway-ap-kiosk/current)" == "releases/$revision" ]] &&
      [[ -x /usr/local/bin/gway-kiosk-status ]] &&
      [[ -x /usr/local/sbin/kiosk-ap ]] &&
      [[ -f /etc/systemd/system/gway-kiosk-status.service ]] &&
      systemctl is-active --quiet gway-kiosk-status.service &&
+     /usr/local/libexec/gway-kiosk-verify-activation >/dev/null 2>&1 &&
      curl --fail --silent --show-error --max-time 3 --output /dev/null http://127.0.0.1:8899/kiosk/status/data/; then
     printf 'Kiosk revision %s already installed and healthy; skipped Ansible (%ds).\n' "$revision" "$((SECONDS-started))"
     exit 0

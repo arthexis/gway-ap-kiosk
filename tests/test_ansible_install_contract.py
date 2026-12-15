@@ -67,9 +67,10 @@ def test_kiosk_preserves_operator_bin_ownership_and_system_paths():
     assert 'owner: "{{ kiosk_user }}"' in playbook
     assert 'dest: /usr/local/bin/gway-kiosk-status' in playbook
     assert 'dest: /usr/local/bin/kiosk-mode' in playbook
+    status_unit = (ROOT / "kiosk/systemd/gway-kiosk-status.service").read_text()
+    assert "ExecStart=/usr/local/libexec/gway-kiosk-status-launch " in status_unit
     assert 'dest: /home/arthe/.local/bin/' not in playbook
     for path in (
-        ROOT / "kiosk/systemd/gway-kiosk-status.service",
         ROOT / "kiosk/applications/kiosk-mode.desktop",
         ROOT / "kiosk/desktop/Kiosk Mode.desktop",
     ):
@@ -96,3 +97,24 @@ def test_ansible_installs_narrow_kiosk_layout_polkit_policy():
     content = rule.read_text()
     assert 'action.lookup("unit") === "gway-hdmi-kiosk-layout.service"' in content
     assert 'action.lookup("verb") === "start"' in content
+
+
+def test_boot_stagger_vendor_pin():
+    import hashlib
+    import json
+
+    pin = json.loads((ROOT / "boot-stagger.vendor.json").read_text())
+    assert pin["source_repository"] == "arthexis/gway-rpi-ops"
+    assert pin["source_path"] == "host-tools/gway-boot-stagger-until"
+    assert len(pin["source_revision"]) == 40
+    helper = ROOT / pin["vendor_path"]
+    assert helper.stat().st_mode & 0o111
+    assert hashlib.sha256(helper.read_bytes()).hexdigest() == pin["sha256"]
+
+
+def test_retired_rfid_assets_cannot_be_packaged():
+    for path in ("config/systemd/gway/rfid", "config/templates/rfid-modes", "config/requirements/gway-rfid-mode.txt", "config/templates/gway-rfid.env.template"):
+        candidate = ROOT / path
+        assert not candidate.exists() or (candidate.is_dir() and not any(item.is_file() for item in candidate.rglob("*")))
+    assert not list((ROOT / "scripts/gway").glob("rfid-*"))
+    assert not list((ROOT / "scripts/gway").glob("rfid_*.py"))

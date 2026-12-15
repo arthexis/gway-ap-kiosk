@@ -1,0 +1,7 @@
+{
+  "source_repository": "arthexis/gway-rpi-ops",
+  "source_revision": "85c928095af11ae2bedc079c6d34c2aefa3e5026",
+  "source_path": "host-tools/gway-boot-stagger-until",
+  "vendor_path": "kiosk/libexec/gway-boot-stagger-until",
+  "sha256": "40d016a072de15975823616eb9478885711d9cdd9acbf51a4b14891bba20660d"
+}

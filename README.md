@@ -6,6 +6,8 @@ Standalone GWAY Wi-Fi access point and local HDMI kiosk components.
 
 This repository owns the local AP controller, onboarding portal and HDMI kiosk. It does **not** provide Arthexis services, OCPP, RFID, LCD output, VNC sessions, or a remote console.
 
+RFID is owned by `arthexis/gway-rfid`. The legacy publisher, mode runner, helper sources and templates are retired; Git history preserves them, and private card data is not part of this repository. The kiosk may read an explicitly configured `GWAY_KIOSK_RFID_SNAPSHOT` file passively. No producer is assumed; the default is unavailable.
+
 ## Components
 
 - `scripts/ap/kiosk-ap`: discover the NetworkManager AP profile, report its status and perform explicitly authorized credential operations.
@@ -49,3 +51,14 @@ The normal `./deploy.sh` installation remains unchanged in increment 1.
 **Do not run `--prune --apply` for AP Kiosk yet**; release activation,
 rollback, and retention follow in separately reviewed increments. A staged
 revision is not proof of an activated or healthy revision.
+
+## Shared boot helper provenance
+
+The boot uptime helper is a vendored standalone-install asset, not an
+independently maintained implementation. Canonical ownership is
+`arthexis/gway-rpi-ops:host-tools/gway-boot-stagger-until`. The source revision,
+path and SHA-256 are recorded in `boot-stagger.vendor.json`. To update, copy
+the reviewed canonical file byte-for-byte and update the pin in the same
+commit; the regression test validates the vendored bytes. No private-repo
+access is needed at installation time. The installed path and existing
+service drop-ins remain unchanged.

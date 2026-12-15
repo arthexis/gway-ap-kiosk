@@ -205,6 +205,17 @@ def protect_bound_socket(path: Path, *, peer_uid: int, root_uid: int = 0) -> Non
         raise BrokerRejected("broker socket permissions changed")
 
 
+def notify_ready() -> None:
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notifier:
+        notifier.connect(address)
+        notifier.sendall(b"READY=1")
+
+
 def run_server(*, socket_path: Path, lock_path: Path, uid: int, state_dir: Path | None = None, cutover_contract: Path | None = None) -> None:
     if os.geteuid() != 0 or uid <= 0:
         raise BrokerRejected("dedicated root broker and non-root peer required")
@@ -225,6 +236,7 @@ def run_server(*, socket_path: Path, lock_path: Path, uid: int, state_dir: Path 
             raise
         listener.listen(4)
         try:
+            notify_ready()
             while True:
                 conn, _ = listener.accept()
                 with conn:

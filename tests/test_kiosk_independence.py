@@ -90,6 +90,13 @@ def test_missing_system_status_is_safe_and_page_escapes_frames(tmp_path, monkeyp
     assert "\\u003cunsafe\\u003e" in page
 
 
+def test_rfid_unconfigured_snapshot_is_explicit(monkeypatch):
+    monkeypatch.setattr(kiosk, "RFID_SCAN_FILE", None)
+    with patch.object(kiosk.subprocess, "run") as run:
+        assert kiosk.rfid_context() == {"installed": False, "card": "RFID snapshot unavailable", "seen_at": ""}
+    run.assert_not_called()
+
+
 def test_rfid_missing_snapshot_is_explicit(monkeypatch, tmp_path):
     monkeypatch.setattr(kiosk, "RFID_SCAN_FILE", tmp_path / "missing.json")
     assert kiosk.rfid_context() == {"installed": False, "card": "RFID snapshot unavailable", "seen_at": ""}

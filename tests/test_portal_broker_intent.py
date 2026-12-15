@@ -24,6 +24,36 @@ journal = load("portal_grant_intent")
 MAC = "aa:bb:cc:dd:ee:ff"
 
 
+def test_systemd_readiness_notification(monkeypatch, tmp_path):
+    path = str(tmp_path / "notify.sock")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(path)
+        receiver.settimeout(1)
+        monkeypatch.setenv("NOTIFY_SOCKET", path)
+        broker.notify_ready()
+        assert receiver.recv(128) == b"READY=1"
+
+
+def test_broker_signals_only_after_listening(monkeypatch, tmp_path):
+    events = []
+    class Listener:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def bind(self, path): events.append("bind")
+        def listen(self, backlog): events.append("listen")
+        def accept(self): raise KeyboardInterrupt
+    monkeypatch.setattr(broker.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(broker.socket, "socket", lambda *args: Listener())
+    monkeypatch.setattr(broker, "protect_bound_socket", lambda *args, **kwargs: events.append("protect"))
+    monkeypatch.setattr(broker, "notify_ready", lambda: events.append("ready"))
+    import portal_cutover_contract
+    monkeypatch.setattr(portal_cutover_contract, "check_contract", lambda path: None)
+    with pytest.raises(KeyboardInterrupt):
+        broker.run_server(socket_path=tmp_path / "broker.sock", lock_path=tmp_path / "lock",
+                          uid=123, state_dir=tmp_path, cutover_contract=tmp_path / "contract")
+    assert events == ["bind", "protect", "listen", "ready"]
+
+
 @pytest.mark.parametrize("payload", [
     b"", b'{"op":"delete","macs":["aa:bb:cc:dd:ee:ff"]}\n',
     b'{"op":"add","macs":["aa:bb:cc:dd:ee:ff"],"table":"host_security"}\n',
