@@ -110,3 +110,11 @@ def test_boot_stagger_vendor_pin():
     helper = ROOT / pin["vendor_path"]
     assert helper.stat().st_mode & 0o111
     assert hashlib.sha256(helper.read_bytes()).hexdigest() == pin["sha256"]
+
+
+def test_retired_rfid_assets_cannot_be_packaged():
+    for path in ("config/systemd/gway/rfid", "config/templates/rfid-modes", "config/requirements/gway-rfid-mode.txt", "config/templates/gway-rfid.env.template"):
+        candidate = ROOT / path
+        assert not candidate.exists() or (candidate.is_dir() and not any(item.is_file() for item in candidate.rglob("*")))
+    assert not list((ROOT / "scripts/gway").glob("rfid-*"))
+    assert not list((ROOT / "scripts/gway").glob("rfid_*.py"))

@@ -6,6 +6,8 @@ Standalone GWAY Wi-Fi access point and local HDMI kiosk components.
 
 This repository owns the local AP controller, onboarding portal and HDMI kiosk. It does **not** provide Arthexis services, OCPP, RFID, LCD output, VNC sessions, or a remote console.
 
+RFID is owned by `arthexis/gway-rfid`. The legacy publisher, mode runner, helper sources and templates are retired; Git history preserves them, and private card data is not part of this repository. The kiosk may read an explicitly configured `GWAY_KIOSK_RFID_SNAPSHOT` file passively. No producer is assumed; the default is unavailable.
+
 ## Components
 
 - `scripts/ap/kiosk-ap`: discover the NetworkManager AP profile, report its status and perform explicitly authorized credential operations.
