@@ -263,7 +263,7 @@
       ansible.builtin.uri:
         url: http://127.0.0.1:8899/kiosk/status/data/
         return_content: false
-        status_code: 200
+        status_code: [200]
       register: kiosk_health
       retries: 5
       delay: 2

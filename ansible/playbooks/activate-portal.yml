@@ -206,7 +206,7 @@
         - name: Verify retained Nginx and portal health on rerun
           ansible.builtin.uri:
             url: http://127.0.0.1/health
-            status_code: 200
+            status_code: [200]
             return_content: false
             timeout: 5
 
@@ -474,14 +474,14 @@
             - name: Verify direct local portal health
               ansible.builtin.uri:
                 url: http://127.0.0.1:9080/health
-                status_code: 200
+                status_code: [200]
                 return_content: false
                 timeout: 5
 
             - name: Verify existing Nginx proxy health without reloading Nginx
               ansible.builtin.uri:
                 url: http://127.0.0.1/health
-                status_code: 200
+                status_code: [200]
                 return_content: false
                 timeout: 5
 
