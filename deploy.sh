@@ -15,7 +15,7 @@ if [[ "${1:-}" == "--stage-release" ]]; then
   (umask 077; : >> "$state_dir/deploy.lock")
   exec 9<>"$state_dir/deploy.lock"
   flock -n 9 || { echo "Another AP Kiosk operation holds the lock" >&2; exit 3; }
-  exec ansible-playbook -i localhost, -c local "$repo_dir/ansible/playbooks/stage-release.yml"
+  exec "$repo_dir/bootstrap/run-playbook.sh" -i localhost, -c local "$repo_dir/ansible/playbooks/stage-release.yml"
 fi
 started=$SECONDS
 # A verified same-revision installation needs no Ansible convergence.
@@ -37,5 +37,5 @@ if [[ $# -eq 0 ]]; then
     exit 0
   fi
 fi
-ansible-playbook -i localhost, -c local "$repo_dir/ansible/playbooks/install.yml" "$@"
+"$repo_dir/bootstrap/run-playbook.sh" -i localhost, -c local "$repo_dir/ansible/playbooks/install.yml" "$@"
 printf 'Kiosk deployment finished in %ds\n' "$((SECONDS-started))"

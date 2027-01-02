@@ -9,7 +9,7 @@ def test_deploy_entrypoint_parses_and_invokes_ansible():
     script = ROOT / "deploy.sh"
     result = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert "ansible-playbook" in script.read_text()
+    assert "bootstrap/run-playbook.sh" in script.read_text()
 
 
 def test_ansible_installs_kiosk_not_rfid_or_vnc():

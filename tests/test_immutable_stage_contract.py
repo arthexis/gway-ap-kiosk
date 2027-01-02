@@ -26,7 +26,7 @@ def test_stage_and_install_use_same_payload_writer():
 def test_default_deployment_retained_and_stage_explicit():
     script = (ROOT / "deploy.sh").read_text()
     assert 'if [[ "${1:-}" == "--stage-release" ]]' in script
-    assert "exec ansible-playbook" in script
+    assert 'exec "$repo_dir/bootstrap/run-playbook.sh"' in script
     assert "ansible/playbooks/stage-release.yml" in script
     assert 'ansible/playbooks/install.yml' in script
     assert "flock -n 9" in script
